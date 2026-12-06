@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+.env
+*.db
+webapp/db.json
+.pytest_cache/
+.claude/
+.cursor/
+.vscode/
+.idea/
