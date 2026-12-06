@@ -2,7 +2,9 @@
 
 A beat store that lives inside Telegram. Producers upload beats through a bot,
 buyers browse and listen in a Mini App, pay in crypto, and get their files plus a
-generated PDF license in the chat a minute later. Running in production at kennylab.shop.
+generated PDF license in the chat a minute later.
+
+> The live shop is paused for now; the code is kept up to date here.
 
 <p>
   <img src="docs/screenshots/shop.png" width="300" alt="Catalogue">
@@ -77,7 +79,7 @@ pytest
 ## Deploy
 
 `scripts/deploy.sh` sets up a systemd service behind Nginx on a fresh VPS. Server address
-comes from `VPS_HOST`. Notes from running it in production, including the Telegram 409
+comes from `VPS_HOST`. Notes from running it on a real server, including the Telegram 409
 conflict, Cloudflare tunnels and ngrok warnings, are in [`docs/ops`](docs/ops).
 
 ## Roadmap
