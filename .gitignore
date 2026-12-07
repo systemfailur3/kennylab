@@ -6,7 +6,5 @@ venv/
 *.db
 webapp/db.json
 .pytest_cache/
-.claude/
-.cursor/
 .vscode/
 .idea/
