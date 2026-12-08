@@ -2,7 +2,7 @@ import json
 import sys
 import uuid
 from collections.abc import Generator
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 import requests
@@ -414,7 +414,7 @@ def generate_license_pdf(
     template = LICENSE_TEMPLATES.get(license_type, LICENSE_TEMPLATES["mp3"])
     
     if not effective_date:
-        effective_date = datetime.now().strftime("%B %d, %Y")
+        effective_date = datetime.now(timezone.utc).strftime("%B %d, %Y")
     
     # Clean username
     if buyer_username and not buyer_username.startswith("@"):
@@ -537,7 +537,7 @@ def generate_license_pdf(
     pdf.set_font("Helvetica", "I", 9)
     pdf.set_text_color(100, 100, 100)
     pdf.cell(0, 6, "This agreement was automatically generated upon successful payment.", align="C", new_x="LMARGIN", new_y="NEXT")
-    pdf.cell(0, 6, f"Generated: {datetime.now().strftime('%Y-%m-%d %H:%M:%S UTC')}", align="C")
+    pdf.cell(0, 6, f"Generated: {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')}", align="C")
     
     # Return as bytes
     return bytes(pdf.output())
@@ -640,7 +640,7 @@ def notify_admins_of_purchase(payload: CheckoutPayload, payment_method: str = "C
 {items_text}
 
 ━━━━━━━━━━━━━━━━━━━━
-🕐 {datetime.now().strftime("%d.%m.%Y %H:%M")}"""
+🕐 {datetime.now(timezone.utc).strftime("%d.%m.%Y %H:%M")}"""
 
     for admin_id in ADMIN_IDS:
         try:
@@ -667,7 +667,7 @@ def deliver_purchase_to_user(payload: CheckoutPayload, payment_method: str = "Cr
         chat_id = payload.buyer.id
         buyer_name = payload.buyer.first_name or payload.buyer.username or "there"
         buyer_username = payload.buyer.username or payload.buyer.first_name or "User"
-        effective_date = datetime.now().strftime("%B %d, %Y")
+        effective_date = datetime.now(timezone.utc).strftime("%B %d, %Y")
         
         # Build list of purchased items for thank you message
         items_list = []
@@ -924,7 +924,7 @@ def checkout_cryptobot(payload: CheckoutPayload):
             order_key=order_key,
             payload_json=payload.json(),
             payment_method="cryptobot",
-            created_at=datetime.now().isoformat(),
+            created_at=datetime.now(timezone.utc).isoformat(),
             status="pending",
         )
         db.add(pending)
@@ -1040,7 +1040,7 @@ def checkout_nowpay(payload: CheckoutPayload):
             order_key=order_key,
             payload_json=payload.json(),
             payment_method="nowpay",
-            created_at=datetime.now().isoformat(),
+            created_at=datetime.now(timezone.utc).isoformat(),
             status="pending",
         )
         db.add(pending)
