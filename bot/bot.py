@@ -1,3 +1,4 @@
+import asyncio
 import logging
 
 import requests
@@ -236,7 +237,7 @@ async def admin_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def list_beats_inline(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """List all beats (inline from admin panel)."""
     try:
-        resp = requests.get(API_BEATS, timeout=20)
+        resp = await asyncio.to_thread(requests.get, API_BEATS, timeout=20)
         if resp.status_code >= 400:
             await update.callback_query.message.reply_text(
                 f"❌ Failed to load beats: {_get_json_error(resp)}"
@@ -295,7 +296,7 @@ async def listbeats_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text("⏳ Loading beats...")
     
     try:
-        resp = requests.get(API_BEATS, timeout=20)
+        resp = await asyncio.to_thread(requests.get, API_BEATS, timeout=20)
         if resp.status_code >= 400:
             await update.message.reply_text(f"❌ Error: {_get_json_error(resp)}")
             return
@@ -854,7 +855,7 @@ async def addbeat_confirm(update: Update, context: ContextTypes.DEFAULT_TYPE):
     }
     
     try:
-        resp = requests.post(API_BEATS, json=data, headers=ADMIN_HEADERS, timeout=20)
+        resp = await asyncio.to_thread(requests.post, API_BEATS, json=data, headers=ADMIN_HEADERS, timeout=20)
         if resp.status_code >= 400:
             await update.message.reply_text(f"❌ Error: {_get_json_error(resp)}")
             return ConversationHandler.END
@@ -906,7 +907,7 @@ async def removebeat_start_from_callback(update: Update, context: ContextTypes.D
     await query.message.reply_text("⏳ Loading beats...")
     
     try:
-        resp = requests.get(API_BEATS, timeout=20)
+        resp = await asyncio.to_thread(requests.get, API_BEATS, timeout=20)
         if resp.status_code >= 400:
             await query.message.reply_text(f"❌ Error: {_get_json_error(resp)}")
             return ConversationHandler.END
@@ -947,7 +948,7 @@ async def removebeat_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text("⏳ Loading beats...")
     
     try:
-        resp = requests.get(API_BEATS, timeout=20)
+        resp = await asyncio.to_thread(requests.get, API_BEATS, timeout=20)
         if resp.status_code >= 400:
             await update.message.reply_text(f"❌ Error: {_get_json_error(resp)}")
             return ConversationHandler.END
@@ -989,7 +990,7 @@ async def removebeat_select(update: Update, context: ContextTypes.DEFAULT_TYPE):
     
     try:
         url = f"{API_BEATS}/{txt}"
-        resp = requests.delete(url, headers=ADMIN_HEADERS, timeout=20)
+        resp = await asyncio.to_thread(requests.delete, url, headers=ADMIN_HEADERS, timeout=20)
         
         if resp.status_code == 404:
             await update.message.reply_text(
