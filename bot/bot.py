@@ -1,26 +1,24 @@
 import logging
-from typing import Optional
 
 import requests
+from config import ADMIN_API_KEY, ADMIN_IDS, BOT_TOKEN, WEBAPP_URL
 from telegram import (
-    Update,
-    InlineKeyboardMarkup,
     InlineKeyboardButton,
-    WebAppInfo,
+    InlineKeyboardMarkup,
     ReplyKeyboardMarkup,
     ReplyKeyboardRemove,
+    Update,
+    WebAppInfo,
 )
 from telegram.ext import (
     ApplicationBuilder,
+    CallbackQueryHandler,
     CommandHandler,
+    ContextTypes,
     ConversationHandler,
     MessageHandler,
-    CallbackQueryHandler,
-    ContextTypes,
     filters,
 )
-
-from config import ADMIN_API_KEY, ADMIN_IDS, BOT_TOKEN, WEBAPP_URL
 
 ADMIN_HEADERS = {"X-Admin-Key": ADMIN_API_KEY}
 
@@ -611,7 +609,7 @@ async def addbeat_cover(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if msg.text == "❌ Cancel":
         return await cancel(update, context)
     
-    file_id: Optional[str] = None
+    file_id: str | None = None
     if msg.photo:
         file_id = msg.photo[-1].file_id
     elif msg.document and msg.document.mime_type and msg.document.mime_type.startswith("image"):
@@ -649,7 +647,7 @@ async def addbeat_preview(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if msg.text == "❌ Cancel":
         return await cancel(update, context)
     
-    file_id: Optional[str] = None
+    file_id: str | None = None
     if msg.audio:
         file_id = msg.audio.file_id
     elif msg.voice:
@@ -690,7 +688,7 @@ async def addbeat_file_mp3(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if txt == "⏭ Skip":
         context.user_data["mp3_license_file_id"] = None
     else:
-        file_id: Optional[str] = None
+        file_id: str | None = None
         if msg.document:
             file_id = msg.document.file_id
         elif msg.audio:
@@ -730,7 +728,7 @@ async def addbeat_file_wav(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if txt == "⏭ Skip":
         context.user_data["wav_license_file_id"] = None
     else:
-        file_id: Optional[str] = None
+        file_id: str | None = None
         if msg.document:
             file_id = msg.document.file_id
         
@@ -768,7 +766,7 @@ async def addbeat_file_exclusive(update: Update, context: ContextTypes.DEFAULT_T
     if txt == "⏭ Skip":
         context.user_data["exclusive_license_file_id"] = None
     else:
-        file_id: Optional[str] = None
+        file_id: str | None = None
         if msg.document:
             file_id = msg.document.file_id
         

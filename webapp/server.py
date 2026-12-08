@@ -1,21 +1,11 @@
-import sys
-import os
 import json
+import sys
 import uuid
-import tempfile
-from pathlib import Path
-from typing import Optional, List, Generator
+from collections.abc import Generator
 from datetime import datetime
+from pathlib import Path
 
 import requests
-from fastapi import FastAPI, Header, HTTPException, Request
-from fastapi.responses import HTMLResponse, StreamingResponse, RedirectResponse
-from fastapi.staticfiles import StaticFiles
-from starlette.concurrency import run_in_threadpool
-from pydantic import BaseModel
-from sqlalchemy import create_engine, Column, Integer, String, Float
-from sqlalchemy.orm import declarative_base, sessionmaker, Session
-from fpdf import FPDF
 
 # Import all config values
 from config import (
@@ -26,11 +16,23 @@ from config import (
     DB_PATH,
     NOWPAY_API_KEY,
     NOWPAY_IPN_SECRET,
-    NOWPAY_PUBLIC_KEY,
     REQUIRE_INIT_DATA,
     WEBAPP_URL,
 )
-from security import admin_key_ok, verify_cryptobot, verify_init_data, verify_nowpayments
+from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi.responses import HTMLResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+from fpdf import FPDF
+from pydantic import BaseModel
+from security import (
+    admin_key_ok,
+    verify_cryptobot,
+    verify_init_data,
+    verify_nowpayments,
+)
+from sqlalchemy import Column, Float, Integer, String, create_engine
+from sqlalchemy.orm import Session, declarative_base, sessionmaker
+from starlette.concurrency import run_in_threadpool
 
 # ---------- Paths / DB ----------
 
@@ -117,39 +119,39 @@ Base.metadata.create_all(bind=engine)
 
 class BeatCreate(BaseModel):
     title: str
-    genre: Optional[str] = None
-    mood: Optional[str] = None
-    key: Optional[str] = None
-    bpm: Optional[int] = None
+    genre: str | None = None
+    mood: str | None = None
+    key: str | None = None
+    bpm: int | None = None
 
-    cover_file_id: Optional[str] = None
-    preview_file_id: Optional[str] = None
+    cover_file_id: str | None = None
+    preview_file_id: str | None = None
 
-    price_mp3: Optional[float] = 20
-    price_wav: Optional[float] = 50
-    price_exclusive: Optional[float] = 150
+    price_mp3: float | None = 20
+    price_wav: float | None = 50
+    price_exclusive: float | None = 150
 
     # license delivery files (Telegram file_ids)
-    mp3_license_file_id: Optional[str] = None
-    wav_license_file_id: Optional[str] = None
-    exclusive_license_file_id: Optional[str] = None
+    mp3_license_file_id: str | None = None
+    wav_license_file_id: str | None = None
+    exclusive_license_file_id: str | None = None
 
 
 class BeatOut(BaseModel):
     id: int
     title: str
-    genre: Optional[str]
-    mood: Optional[str]
-    key: Optional[str]
-    bpm: Optional[int]
-    cover_file_id: Optional[str]
-    preview_file_id: Optional[str]
-    price_mp3: Optional[float]
-    price_wav: Optional[float]
-    price_exclusive: Optional[float]
-    mp3_license_file_id: Optional[str]
-    wav_license_file_id: Optional[str]
-    exclusive_license_file_id: Optional[str]
+    genre: str | None
+    mood: str | None
+    key: str | None
+    bpm: int | None
+    cover_file_id: str | None
+    preview_file_id: str | None
+    price_mp3: float | None
+    price_wav: float | None
+    price_exclusive: float | None
+    mp3_license_file_id: str | None
+    wav_license_file_id: str | None
+    exclusive_license_file_id: str | None
 
     class Config:
         orm_mode = True
@@ -159,15 +161,15 @@ class BeatPublic(BaseModel):
     """What anyone may see. License file ids are the product, so they stay server-side."""
     id: int
     title: str
-    genre: Optional[str]
-    mood: Optional[str]
-    key: Optional[str]
-    bpm: Optional[int]
-    cover_file_id: Optional[str]
-    preview_file_id: Optional[str]
-    price_mp3: Optional[float]
-    price_wav: Optional[float]
-    price_exclusive: Optional[float]
+    genre: str | None
+    mood: str | None
+    key: str | None
+    bpm: int | None
+    cover_file_id: str | None
+    preview_file_id: str | None
+    price_mp3: float | None
+    price_wav: float | None
+    price_exclusive: float | None
 
     class Config:
         orm_mode = True
@@ -176,8 +178,8 @@ class BeatPublic(BaseModel):
 class OrderCreate(BaseModel):
     beat_id: int
     license_type: str
-    buyer_id: Optional[int] = None
-    buyer_username: Optional[str] = None
+    buyer_id: int | None = None
+    buyer_username: str | None = None
     price: float
 
 
@@ -192,16 +194,16 @@ class CheckoutItem(BaseModel):
 
 class CheckoutBuyer(BaseModel):
     id: int
-    username: Optional[str] = None
-    first_name: Optional[str] = None
-    last_name: Optional[str] = None
+    username: str | None = None
+    first_name: str | None = None
+    last_name: str | None = None
 
 
 class CheckoutPayload(BaseModel):
     buyer: CheckoutBuyer
-    items: List[CheckoutItem]
+    items: list[CheckoutItem]
     total: float
-    init_data: Optional[str] = None  # Telegram.WebApp.initData, signed by Telegram
+    init_data: str | None = None  # Telegram.WebApp.initData, signed by Telegram
 
 
 # ---------- FastAPI app ----------
@@ -213,7 +215,7 @@ app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 # ---------- Security helpers ----------
 
-def require_admin(x_admin_key: Optional[str]) -> None:
+def require_admin(x_admin_key: str | None) -> None:
     if not admin_key_ok(x_admin_key, ADMIN_API_KEY):
         raise HTTPException(status_code=401, detail="admin key required")
 
@@ -238,7 +240,7 @@ def prepare_checkout(payload: CheckoutPayload) -> CheckoutPayload:
         buyer = CheckoutBuyer(id=user["id"], username=user.get("username"),
                               first_name=user.get("first_name"), last_name=user.get("last_name"))
 
-    items: List[CheckoutItem] = []
+    items: list[CheckoutItem] = []
     with SessionLocal() as db:
         for item in payload.items:
             field = LICENSE_PRICE.get(item.license_type)
@@ -251,7 +253,7 @@ def prepare_checkout(payload: CheckoutPayload) -> CheckoutPayload:
     return CheckoutPayload(buyer=buyer, items=items, total=round(sum(i.price for i in items), 2))
 
 
-def claim_order(order_key: str) -> Optional[CheckoutPayload]:
+def claim_order(order_key: str) -> CheckoutPayload | None:
     """Atomically move an order from pending to processing.
 
     Payment providers retry webhooks. Only the first delivery wins, so a buyer can
@@ -403,7 +405,7 @@ def generate_license_pdf(
     beat_title: str,
     buyer_username: str,
     price: float,
-    effective_date: Optional[str] = None,
+    effective_date: str | None = None,
 ) -> bytes:
     """
     Generate a PDF license agreement.
@@ -701,7 +703,7 @@ Questions? Contact @kenny_buy"""
                 continue
 
             # 2. Send the beat files (MP3/WAV/STEMS)
-            file_id: Optional[str] = None
+            file_id: str | None = None
             if item.license_type == "mp3":
                 file_id = beat.mp3_license_file_id
             elif item.license_type == "wav":
@@ -787,7 +789,7 @@ def index():
     return INDEX_FILE.read_text(encoding="utf-8")
 
 
-@app.get("/api/beats", response_model=List[BeatPublic])
+@app.get("/api/beats", response_model=list[BeatPublic])
 def list_beats():
     with SessionLocal() as db:
         return db.query(Beat).order_by(Beat.id.desc()).all()
@@ -803,7 +805,7 @@ def get_beat(beat_id: int):
 
 
 @app.post("/api/beats", response_model=BeatOut)
-def create_beat(beat_in: BeatCreate, x_admin_key: Optional[str] = Header(default=None)):
+def create_beat(beat_in: BeatCreate, x_admin_key: str | None = Header(default=None)):
     require_admin(x_admin_key)
     db = SessionLocal()
     beat = Beat(
@@ -828,7 +830,7 @@ def create_beat(beat_in: BeatCreate, x_admin_key: Optional[str] = Header(default
 
 
 @app.delete("/api/beats/{identifier}")
-def delete_beat(identifier: str, x_admin_key: Optional[str] = Header(default=None)):
+def delete_beat(identifier: str, x_admin_key: str | None = Header(default=None)):
     """
     Delete beat by numeric ID or by title (case-insensitive).
     Used by /removebeat in the bot.
@@ -853,7 +855,7 @@ def delete_beat(identifier: str, x_admin_key: Optional[str] = Header(default=Non
 
 
 @app.post("/api/orders")
-def create_order(order_in: OrderCreate, x_admin_key: Optional[str] = Header(default=None)):
+def create_order(order_in: OrderCreate, x_admin_key: str | None = Header(default=None)):
     """Legacy manual order entry for admins. Real purchases go through /api/checkout_*."""
     require_admin(x_admin_key)
     db = SessionLocal()
