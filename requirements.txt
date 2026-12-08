@@ -4,5 +4,5 @@ sqlalchemy>=2.0
 requests>=2.31
 python-telegram-bot>=20.0
 pydantic>=2.0
-fpdf2>=2.7
+fpdf2>=2.9.0
 python-dotenv>=1.0
