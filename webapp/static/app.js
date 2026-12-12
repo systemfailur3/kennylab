@@ -1,5 +1,5 @@
 /* ==========================================================
-   KENNYLAB WEBAPP — Premium Liquid Glass + RED-4 Soft Glow
+   BEAT STORE MINI APP — Liquid Glass + RED-4 Soft Glow
    Updated: Player, Cart, Favorites, CryptoBot, PayPal
    BLOCK 1/8 — CORE, INIT, LOADERS
    ========================================================== */
@@ -8,8 +8,9 @@
 const tg = window.Telegram.WebApp;
 
 /* LOCAL STORAGE KEYS */
-const CART_KEY = "kennylab_cart_v2";
-const FAV_KEY  = "kennylab_favorites_v2";
+const SHOP = window.SHOP_CONFIG || {};
+const CART_KEY = "beatstore_cart_v2";
+const FAV_KEY  = "beatstore_favorites_v2";
 
 /* GLOBAL STATE */
 const state = {
@@ -1376,9 +1377,7 @@ const successModal      = document.getElementById("success-modal");
 const successCloseBtn   = document.getElementById("success-close");
 
 /* CHECKOUT BUTTONS DOM */
-const checkoutCryptobotBtn = document.getElementById("checkout-cryptobot");
-const checkoutNowpayBtn = document.getElementById("checkout-nowpay");
-const checkoutCardBtn = document.getElementById("checkout-card");
+const checkoutDemoBtn = document.getElementById("checkout-demo");
 
 /* ==========================================================
    BIND UI EVENTS
@@ -1416,7 +1415,7 @@ function bindUIEvents() {
         };
     }
 
-    // FAQ modal - open on KENNYLAB title click
+    // FAQ modal - open on shop title click
     const appTitle = document.querySelector(".app-title");
     const faqModal = document.getElementById("faq-modal");
     const faqCloseBtn = document.getElementById("faq-close");
@@ -1446,28 +1445,19 @@ function bindUIEvents() {
         }
     }
 
-    // Payment button handlers
-    if (checkoutCryptobotBtn) {
-        checkoutCryptobotBtn.onclick = () => {
-            handleCheckoutCryptobot();
-        };
-    }
+    // shop links from the server config; hide what is not configured
+    document.querySelectorAll(".js-support-link").forEach((a) => {
+        a.href = SHOP.support_url || "#";
+        if (SHOP.support_contact) a.textContent = SHOP.support_contact;
+    });
+    document.querySelectorAll(".js-channel-link").forEach((a) => { a.href = SHOP.channel_url || "#"; });
+    if (!SHOP.support_url) document.querySelectorAll(".if-support").forEach((el) => el.remove());
+    if (!SHOP.channel_url) document.querySelectorAll(".if-channel").forEach((el) => el.remove());
 
-    if (checkoutNowpayBtn) {
-        checkoutNowpayBtn.onclick = () => {
-            handleCheckoutNowpay();
-        };
-    }
-
-    if (checkoutCardBtn) {
-        checkoutCardBtn.onclick = () => {
-            // Redirect to Telegram contact for card payments
-            try {
-                tg.openTelegramLink("https://t.me/kenny_buy");
-            } catch (err) {
-                window.open("https://t.me/kenny_buy", "_blank");
-            }
-            showToast("Contact @kenny_buy for card payment");
+    // demo checkout: free, files arrive in the bot chat
+    if (checkoutDemoBtn) {
+        checkoutDemoBtn.onclick = () => {
+            handleCheckoutDemo();
         };
     }
 }
@@ -1499,14 +1489,8 @@ let isCheckoutLoading = false;
 function setCheckoutLoading(flag) {
     isCheckoutLoading = flag;
 
-    if (checkoutCryptobotBtn) {
-        checkoutCryptobotBtn.disabled = flag;
-    }
-    if (checkoutNowpayBtn) {
-        checkoutNowpayBtn.disabled = flag;
-    }
-    if (checkoutCardBtn) {
-        checkoutCardBtn.disabled = flag;
+    if (checkoutDemoBtn) {
+        checkoutDemoBtn.disabled = flag;
     }
 }
 
@@ -1573,10 +1557,10 @@ function buildCheckoutPayload() {
     };
 }
 /* ==========================================================
-   BLOCK 7/8 — CRYPTOBOT CHECKOUT
+   BLOCK 7/8 — DEMO CHECKOUT
    ========================================================== */
 
-async function handleCheckoutCryptobot() {
+async function handleCheckoutDemo() {
     if (!ensureCartNotEmpty()) return;
 
     const payload = buildCheckoutPayload();
@@ -1585,81 +1569,28 @@ async function handleCheckoutCryptobot() {
     setCheckoutLoading(true);
 
     try {
-        const res = await fetch("/api/checkout_cryptobot", {
+        const res = await fetch("/api/checkout_demo", {
             method: "POST",
             headers: {"Content-Type": "application/json"},
             body: JSON.stringify(payload),
         });
 
+        if (res.status === 401) {
+            showToast("Open the shop from the Telegram bot");
+            return;
+        }
         if (!res.ok) {
-            console.error("CryptoBot checkout HTTP error:", res.status);
-            showToast("CryptoBot checkout failed");
+            console.error("Demo checkout HTTP error:", res.status);
+            showToast("Checkout failed");
             return;
         }
 
-        const data = await res.json();
-
-        if (data && data.invoice_url) {
-            try {
-                tg.openLink(data.invoice_url);
-            } catch (err) {
-                console.error("openLink error:", err);
-                window.location.href = data.invoice_url;
-            }
-            showToast("Opening CryptoBot...");
-        } else {
-            console.error("CryptoBot response missing invoice_url", data);
-            showToast("CryptoBot error");
-        }
+        clearCart();
+        closeCart();
+        showSuccessModal();
     } catch (err) {
-        console.error("CryptoBot checkout exception:", err);
-        showToast("CryptoBot checkout failed");
-    } finally {
-        setCheckoutLoading(false);
-    }
-}
-
-/* ==========================================================
-   BLOCK 8/8 — NOWPAYMENTS CHECKOUT
-   ========================================================== */
-
-async function handleCheckoutNowpay() {
-    if (!ensureCartNotEmpty()) return;
-
-    const payload = buildCheckoutPayload();
-    if (!payload) return;
-
-    setCheckoutLoading(true);
-
-    try {
-        const res = await fetch("/api/checkout_nowpay", {
-            method: "POST",
-            headers: {"Content-Type": "application/json"},
-            body: JSON.stringify(payload),
-        });
-
-        if (!res.ok) {
-            console.error("NOWPayments checkout HTTP error:", res.status);
-            showToast("Crypto checkout failed");
-            return;
-        }
-
-        const data = await res.json();
-
-        if (data && data.invoice_url) {
-            try {
-                tg.openLink(data.invoice_url);
-            } catch (err) {
-                window.location.href = data.invoice_url;
-            }
-            showToast("Opening payment page...");
-        } else {
-            console.error("NOWPayments: missing invoice_url", data);
-            showToast("Crypto checkout error");
-        }
-    } catch (err) {
-        console.error("NOWPayments checkout exception:", err);
-        showToast("Crypto checkout failed");
+        console.error("Demo checkout exception:", err);
+        showToast("Checkout failed");
     } finally {
         setCheckoutLoading(false);
     }

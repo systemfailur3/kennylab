@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <title>KENNYLAB</title>
+  <title>{{SHOP_NAME}}</title>
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 
   <!-- ANTI-CACHE -->
@@ -21,7 +21,7 @@
   <header class="app-header glass">
     <div class="app-title">
       <span class="dot"></span>
-      <span class="title-text">KENNYLAB</span>
+      <span class="title-text">{{SHOP_NAME}}</span>
     </div>
 
     <div class="header-actions">
@@ -158,11 +158,9 @@
     </div>
 
     <div class="checkout-section">
-      <div class="checkout-label">Payment methods:</div>
+      <div class="checkout-label">Demo checkout, nothing is charged:</div>
       <div class="checkout-buttons">
-        <button id="checkout-cryptobot" class="pay-btn pay-cryptobot">CryptoBot</button>
-        <button id="checkout-nowpay" class="pay-btn pay-nowpay">Crypto</button>
-        <button id="checkout-card" class="pay-btn pay-card">Card</button>
+        <button id="checkout-demo" class="pay-btn pay-cryptobot">Get files + license</button>
       </div>
     </div>
   </aside>
@@ -248,16 +246,10 @@
 
       <div class="faq-body">
         <div class="faq-section">
-          <div class="faq-question"><span class="q-num">1.</span> What payment methods do you accept?</div>
+          <div class="faq-question"><span class="q-num">1.</span> How does checkout work in this demo?</div>
           <div class="faq-answer">
-            <p>We accept:</p>
-            <ul>
-              <li><strong>CryptoBot</strong> — Pay with TON, USDT, BTC, ETH, and more via Telegram</li>
-              <li><strong>Cryptocurrency</strong> — Pay with 200+ cryptocurrencies via NOWPayments</li>
-              <li><strong>Visa / Mastercard</strong> — via direct contact only</li>
-            </ul>
-            <p>All standard payments are processed through this Bot. If servers are unavailable, alternative payment addresses are published in <a href="https://t.me/KENNYWAVY" class="faq-contact" target="_blank">@KENNYWAVY</a> channel.</p>
-            <p><strong>Note:</strong> Card payments are only available through direct communication with <a href="https://t.me/kenny_buy" class="faq-contact" target="_blank">@kenny_buy</a>.</p>
+            <p>This is a demo of the shop. Checkout is free: the server checks who you are through Telegram, prices the cart from its own database and sends the files plus a license summary to this chat.</p>
+            <p>The production version takes crypto payments and delivers only after the payment provider confirms them.</p>
           </div>
         </div>
 
@@ -332,13 +324,12 @@
         <div class="faq-section">
           <div class="faq-question"><span class="q-num">8.</span> How to contact for support or custom work?</div>
           <div class="faq-answer">
-            <p>Contact <a href="https://t.me/kenny_buy" class="faq-contact" target="_blank">@kenny_buy</a> for:</p>
+            <p>Contact <a href="#" class="faq-contact js-support-link" target="_blank">support</a> for:</p>
             <ul>
               <li>Custom instrumental production</li>
               <li>Exclusive Rights negotiations</li>
               <li>Licensing questions</li>
-              <li>Manual purchases (card payments)</li>
-              <li>Technical assistance</li>
+                            <li>Technical assistance</li>
             </ul>
           </div>
         </div>
@@ -358,7 +349,7 @@
         <div class="faq-section">
           <div class="faq-question"><span class="q-num">10.</span> Copyright Ownership</div>
           <div class="faq-answer">
-            <p>KENNY BRXKS remains the <strong>sole copyright owner</strong> of the musical composition, sound recording, and all audio elements.</p>
+            <p>{{PRODUCER_NAME}} remains the <strong>sole copyright owner</strong> of the musical composition, sound recording, and all audio elements.</p>
             <p>You retain ownership of your <strong>lyrics, vocals, and performance</strong>.</p>
           </div>
         </div>
@@ -393,8 +384,8 @@
     <div class="modal-content glass">
       <div class="modal-header">
         <div class="modal-title-group">
-          <span class="modal-label">Payment</span>
-          <h3>Payment Successful</h3>
+          <span class="modal-label">Demo order</span>
+          <h3>Order confirmed</h3>
         </div>
 
         <button id="success-close" class="icon-btn small">✕</button>
@@ -402,8 +393,8 @@
 
       <div class="modal-body">
         <p style="font-size:13px; color:#d4d4d4; line-height:1.5;">
-          Your payment was received.<br />
-          Files will arrive in this chat shortly.
+          Nothing was charged, this is a demo.<br />
+          Files and a license summary are on their way to the bot chat.
         </p>
       </div>
 
@@ -420,7 +411,8 @@
 <!-- ===================================================== -->
 <!-- APP JS -->
 <!-- ===================================================== -->
-<script src="/static/app.js?v=3040"></script>
+<script>window.SHOP_CONFIG = {{SHOP_CONFIG}};</script>
+<script src="/static/app.js?v=3041"></script>
 
 </body>
 </html>

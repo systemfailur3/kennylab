@@ -16,9 +16,10 @@ BOT_TOKEN = "123456:TEST-TOKEN"
 @pytest.fixture(scope="session")
 def server(tmp_path_factory):
     os.environ.update({
-        "BOT_TOKEN": BOT_TOKEN, "ADMIN_API_KEY": "admin-key", "CRYPTOBOT_TOKEN": "cb-token",
-        "NOWPAY_API_KEY": "np-key", "NOWPAY_IPN_SECRET": "np-secret", "REQUIRE_INIT_DATA": "1",
-        "KENNYLAB_DB": str(tmp_path_factory.mktemp("db") / "test.db"),
+        "BOT_TOKEN": BOT_TOKEN, "OWNER_API_KEY": "owner-key", "REQUIRE_INIT_DATA": "1",
+        "SHOP_NAME": "Test Beats", "PRODUCER_NAME": "Test Producer",
+        "SUPPORT_CONTACT": "@test_support",
+        "SHOP_DB": str(tmp_path_factory.mktemp("db") / "test.db"),
     })
     sys.path.insert(0, str(ROOT / "webapp"))
     import server as srv
@@ -45,12 +46,3 @@ def make_init_data(user_id=42, token=BOT_TOKEN, age=0):
     secret = hmac.new(b"WebAppData", token.encode(), hashlib.sha256).digest()
     fields["hash"] = hmac.new(secret, check.encode(), hashlib.sha256).hexdigest()
     return urlencode(fields)
-
-
-def cryptobot_sig(body: bytes, token="cb-token"):
-    return hmac.new(hashlib.sha256(token.encode()).digest(), body, hashlib.sha256).hexdigest()
-
-
-def nowpay_sig(data: dict, secret="np-secret"):
-    canonical = json.dumps(data, sort_keys=True, separators=(",", ":"))
-    return hmac.new(secret.encode(), canonical.encode(), hashlib.sha512).hexdigest()

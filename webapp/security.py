@@ -2,10 +2,7 @@
 
 * Telegram initData: proves which Telegram user opened the Mini App.
   https://core.telegram.org/bots/webapps#validating-data-received-via-the-mini-app
-* CryptoBot webhook: HMAC-SHA256 of the raw body, keyed with SHA256(app token).
-  https://help.crypt.bot/crypto-pay-api#verifying-webhook-updates
-* NOWPayments IPN: HMAC-SHA512 of the JSON body with sorted keys, keyed with the IPN secret.
-* Admin key: shared secret for endpoints the bot uses to add and remove beats.
+* Owner key: shared secret for endpoints the bot uses to add and remove beats.
 """
 from __future__ import annotations
 
@@ -35,21 +32,5 @@ def verify_init_data(init_data: str, bot_token: str, max_age: int = 24 * 3600) -
         return None
 
 
-def verify_cryptobot(body: bytes, signature: str | None, token: str) -> bool:
-    if not signature or not token:
-        return False
-    key = hashlib.sha256(token.encode()).digest()
-    expected = hmac.new(key, body, hashlib.sha256).hexdigest()
-    return hmac.compare_digest(expected, signature)
-
-
-def verify_nowpayments(data: dict, signature: str | None, ipn_secret: str) -> bool:
-    if not signature or not ipn_secret:
-        return False
-    canonical = json.dumps(data, sort_keys=True, separators=(",", ":"))
-    expected = hmac.new(ipn_secret.encode(), canonical.encode(), hashlib.sha512).hexdigest()
-    return hmac.compare_digest(expected, signature)
-
-
-def admin_key_ok(given: str | None, expected: str) -> bool:
+def owner_key_ok(given: str | None, expected: str) -> bool:
     return bool(expected) and bool(given) and hmac.compare_digest(given, expected)

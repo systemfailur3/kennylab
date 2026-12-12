@@ -1,8 +1,17 @@
 import asyncio
 import logging
+import re
 
 import requests
-from config import ADMIN_API_KEY, ADMIN_IDS, BOT_TOKEN, WEBAPP_URL
+from config import (
+    API_URL,
+    BOT_TOKEN,
+    OWNER_API_KEY,
+    OWNER_IDS,
+    SHOP_NAME,
+    SUPPORT_CONTACT,
+    WEBAPP_URL,
+)
 from telegram import (
     InlineKeyboardButton,
     InlineKeyboardMarkup,
@@ -21,7 +30,12 @@ from telegram.ext import (
     filters,
 )
 
-ADMIN_HEADERS = {"X-Admin-Key": ADMIN_API_KEY}
+OWNER_HEADERS = {"X-Owner-Key": OWNER_API_KEY}
+
+
+def md_escape(text: str) -> str:
+    """Escape Telegram Markdown (v1) special characters."""
+    return re.sub(r"([_*`\[])", r"\\\1", text)
 
 logging.basicConfig(
     format="%(asctime)s - %(levelname)s - %(message)s",
@@ -32,7 +46,7 @@ logger = logging.getLogger(__name__)
 # ---------- Constants ----------
 
 PUBLIC_WEBAPP_URL = WEBAPP_URL
-API_BEATS = f"{WEBAPP_URL.rstrip('/')}/api/beats"
+API_BEATS = f"{API_URL.rstrip('/')}/api/beats"
 
 # Conversation States
 (
@@ -49,8 +63,8 @@ EDIT_SELECT, EDIT_FIELD, EDIT_VALUE = 21, 22, 23
 
 # ---------- Helpers ----------
 
-def is_admin(user_id: int) -> bool:
-    return user_id in ADMIN_IDS
+def is_owner(user_id: int) -> bool:
+    return user_id in OWNER_IDS
 
 
 def _get_json_error(resp: requests.Response) -> str:
@@ -77,11 +91,11 @@ def confirm_keyboard() -> ReplyKeyboardMarkup:
     )
 
 
-def admin_menu_keyboard() -> InlineKeyboardMarkup:
+def owner_menu_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup([
-        [InlineKeyboardButton("➕ Add Beat", callback_data="admin_add")],
-        [InlineKeyboardButton("📋 List Beats", callback_data="admin_list")],
-        [InlineKeyboardButton("🗑 Remove Beat", callback_data="admin_remove")],
+        [InlineKeyboardButton("➕ Add Beat", callback_data="owner_add")],
+        [InlineKeyboardButton("📋 List Beats", callback_data="owner_list")],
+        [InlineKeyboardButton("🗑 Remove Beat", callback_data="owner_remove")],
     ])
 
 
@@ -99,15 +113,15 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
     ]]
     
-    # Add admin button if user is admin
-    if is_admin(user.id):
+    # owner button for the shop owner
+    if is_owner(user.id):
         keyboard.append([
-            InlineKeyboardButton("⚙️ Admin", callback_data="admin_panel")
+            InlineKeyboardButton("⚙️ Owner", callback_data="owner_panel")
         ])
     
-    welcome_text = f"""🔴 *KENNYLAB*
+    welcome_text = f"""🔴 *{md_escape(SHOP_NAME)}*
 
-Hey {first_name}! Browse beats, pick a license, pay & receive files instantly.
+Hey {first_name}! Browse beats, pick a license and get the files with a license summary right here. This is a demo, checkout is free.
 
 Tap below to open the store."""
     
@@ -131,16 +145,16 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
     ]]
     
-    if is_admin(user.id):
+    if is_owner(user.id):
         keyboard.append([
-            InlineKeyboardButton("⚙️ Admin Panel", callback_data="admin_panel")
+            InlineKeyboardButton("⚙️ Owner Panel", callback_data="owner_panel")
         ])
     
-    help_text = """🔴 *KENNYLAB Help*
+    help_text = f"""🔴 *{md_escape(SHOP_NAME)} Help*
 
-Browse beats, select license type, and pay with crypto or PayPal. Files are delivered instantly after payment.
-
-Need support? Contact @kenny\\_buy"""
+Browse beats and pick a license. Demo checkout is free: files and a license summary arrive in this chat."""
+    if SUPPORT_CONTACT:
+        help_text += f"\n\nNeed support? Contact {md_escape(SUPPORT_CONTACT)}"
     
     await update.message.reply_text(
         help_text,
@@ -165,21 +179,21 @@ async def catalog_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     )
 
 
-# ---------- Admin Panel ----------
+# ---------- Owner Panel ----------
 
-async def admin_panel(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Show admin panel from command or callback."""
+async def owner_panel(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Show the owner panel from a command or a callback."""
     user = update.effective_user
     
-    if not is_admin(user.id):
-        text = "❌ You don't have admin access."
+    if not is_owner(user.id):
+        text = "❌ You don't have owner access."
         if update.callback_query:
             await update.callback_query.answer(text, show_alert=True)
         else:
             await update.message.reply_text(text)
         return
     
-    panel_text = """⚙️ *Admin Panel*
+    panel_text = """⚙️ *Owner Panel*
 
 Manage your beat catalog:"""
     
@@ -188,54 +202,54 @@ Manage your beat catalog:"""
         await update.callback_query.message.edit_text(
             panel_text,
             parse_mode="Markdown",
-            reply_markup=admin_menu_keyboard(),
+            reply_markup=owner_menu_keyboard(),
         )
     else:
         await update.message.reply_text(
             panel_text,
             parse_mode="Markdown",
-            reply_markup=admin_menu_keyboard(),
+            reply_markup=owner_menu_keyboard(),
         )
 
 
-async def send_admin_panel_new(message, user):
-    """Send admin panel as a new message (for back navigation)."""
-    if not is_admin(user.id):
+async def send_owner_panel_new(message, user):
+    """Send the owner panel as a new message (for back navigation)."""
+    if not is_owner(user.id):
         return
     
-    panel_text = """⚙️ *Admin Panel*
+    panel_text = """⚙️ *Owner Panel*
 
 Manage your beat catalog:"""
     
     await message.reply_text(
         panel_text,
         parse_mode="Markdown",
-        reply_markup=admin_menu_keyboard(),
+        reply_markup=owner_menu_keyboard(),
     )
 
 
-async def admin_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Handle admin panel button callbacks (non-conversation callbacks only)."""
+async def owner_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Handle owner panel button callbacks (non-conversation callbacks only)."""
     query = update.callback_query
     user = query.from_user
     
-    if not is_admin(user.id):
+    if not is_owner(user.id):
         await query.answer("❌ Not authorized", show_alert=True)
         return
     
     await query.answer()
     
-    if query.data == "admin_panel":
-        await admin_panel(update, context)
-    elif query.data == "admin_list":
+    if query.data == "owner_panel":
+        await owner_panel(update, context)
+    elif query.data == "owner_list":
         await list_beats_inline(update, context)
-    elif query.data == "admin_back":
+    elif query.data == "owner_back":
         # Send new message instead of editing (go back behavior)
-        await send_admin_panel_new(query.message, user)
+        await send_owner_panel_new(query.message, user)
 
 
 async def list_beats_inline(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """List all beats (inline from admin panel)."""
+    """List all beats (inline from the owner panel)."""
     try:
         resp = await asyncio.to_thread(requests.get, API_BEATS, timeout=20)
         if resp.status_code >= 400:
@@ -270,7 +284,7 @@ async def list_beats_inline(update: Update, context: ContextTypes.DEFAULT_TYPE):
             text += f"├ MP3: ${price_mp3}\n"
             text += f"└ Files: MP3{has_mp3} WAV{has_wav} EXC{has_exc}\n\n"
         
-        keyboard = [[InlineKeyboardButton("⬅️ Back", callback_data="admin_back")]]
+        keyboard = [[InlineKeyboardButton("⬅️ Back", callback_data="owner_back")]]
         
         await update.callback_query.message.edit_text(
             text,
@@ -289,8 +303,8 @@ async def listbeats_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """List all beats via command."""
     user = update.effective_user
     
-    if not is_admin(user.id):
-        await update.message.reply_text("❌ Admin only command.")
+    if not is_owner(user.id):
+        await update.message.reply_text("❌ Owner only command.")
         return
     
     await update.message.reply_text("⏳ Loading beats...")
@@ -335,7 +349,7 @@ async def addbeat_start_from_callback(update: Update, context: ContextTypes.DEFA
     query = update.callback_query
     user = query.from_user
     
-    if not is_admin(user.id):
+    if not is_owner(user.id):
         return ConversationHandler.END
     
     context.user_data.clear()
@@ -363,8 +377,8 @@ Example: `Dark Trap Banger`
 
 async def addbeat_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = update.effective_user
-    if not is_admin(user.id):
-        await update.message.reply_text("❌ Admin only command.")
+    if not is_owner(user.id):
+        await update.message.reply_text("❌ Owner only command.")
         return ConversationHandler.END
     
     context.user_data.clear()
@@ -855,7 +869,7 @@ async def addbeat_confirm(update: Update, context: ContextTypes.DEFAULT_TYPE):
     }
     
     try:
-        resp = await asyncio.to_thread(requests.post, API_BEATS, json=data, headers=ADMIN_HEADERS, timeout=20)
+        resp = await asyncio.to_thread(requests.post, API_BEATS, json=data, headers=OWNER_HEADERS, timeout=20)
         if resp.status_code >= 400:
             await update.message.reply_text(f"❌ Error: {_get_json_error(resp)}")
             return ConversationHandler.END
@@ -901,7 +915,7 @@ async def removebeat_start_from_callback(update: Update, context: ContextTypes.D
     query = update.callback_query
     user = query.from_user
     
-    if not is_admin(user.id):
+    if not is_owner(user.id):
         return ConversationHandler.END
     
     await query.message.reply_text("⏳ Loading beats...")
@@ -941,8 +955,8 @@ async def removebeat_start_from_callback(update: Update, context: ContextTypes.D
 
 async def removebeat_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = update.effective_user
-    if not is_admin(user.id):
-        await update.message.reply_text("❌ Admin only command.")
+    if not is_owner(user.id):
+        await update.message.reply_text("❌ Owner only command.")
         return ConversationHandler.END
     
     await update.message.reply_text("⏳ Loading beats...")
@@ -990,7 +1004,7 @@ async def removebeat_select(update: Update, context: ContextTypes.DEFAULT_TYPE):
     
     try:
         url = f"{API_BEATS}/{txt}"
-        resp = await asyncio.to_thread(requests.delete, url, headers=ADMIN_HEADERS, timeout=20)
+        resp = await asyncio.to_thread(requests.delete, url, headers=OWNER_HEADERS, timeout=20)
         
         if resp.status_code == 404:
             await update.message.reply_text(
@@ -1028,9 +1042,9 @@ async def cancel(update: Update, context: ContextTypes.DEFAULT_TYPE):
     )
     context.user_data.clear()
     
-    # Return to admin panel if user is admin
-    if is_admin(user.id):
-        await send_admin_panel_new(update.message, user)
+    # back to the owner panel
+    if is_owner(user.id):
+        await send_owner_panel_new(update.message, user)
     
     return ConversationHandler.END
 
@@ -1052,17 +1066,17 @@ def main():
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("help", help_command))
     app.add_handler(CommandHandler("catalog", catalog_command))
-    app.add_handler(CommandHandler("admin", admin_panel))
+    app.add_handler(CommandHandler(["owner", "admin"], owner_panel))
     app.add_handler(CommandHandler("listbeats", listbeats_command))
     
-    # Admin callbacks (excluding add/remove which are handled by ConversationHandlers)
-    app.add_handler(CallbackQueryHandler(admin_callback, pattern="^admin_(panel|list|back)$"))
+    # Owner callbacks (excluding add/remove which are handled by ConversationHandlers)
+    app.add_handler(CallbackQueryHandler(owner_callback, pattern="^owner_(panel|list|back)$"))
     
     # Add beat conversation (supports both command and inline button)
     addbeat_conv = ConversationHandler(
         entry_points=[
             CommandHandler("addbeat", addbeat_start),
-            CallbackQueryHandler(addbeat_start_from_callback, pattern="^admin_add$"),
+            CallbackQueryHandler(addbeat_start_from_callback, pattern="^owner_add$"),
         ],
         states={
             ADD_TITLE: [MessageHandler(filters.TEXT & ~filters.COMMAND, addbeat_title)],
@@ -1088,7 +1102,7 @@ def main():
     removebeat_conv = ConversationHandler(
         entry_points=[
             CommandHandler("removebeat", removebeat_start),
-            CallbackQueryHandler(removebeat_start_from_callback, pattern="^admin_remove$"),
+            CallbackQueryHandler(removebeat_start_from_callback, pattern="^owner_remove$"),
         ],
         states={
             REMOVE_SELECT: [MessageHandler(filters.TEXT & ~filters.COMMAND, removebeat_select)]

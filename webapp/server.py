@@ -1,3 +1,4 @@
+import html
 import json
 import sys
 import uuid
@@ -9,28 +10,24 @@ import requests
 
 # Import all config values
 from config import (
-    ADMIN_API_KEY,
-    ADMIN_IDS,
     BOT_TOKEN,
-    CRYPTOBOT_TOKEN,
+    CHANNEL_URL,
     DB_PATH,
-    NOWPAY_API_KEY,
-    NOWPAY_IPN_SECRET,
+    OWNER_API_KEY,
+    OWNER_IDS,
+    PRODUCER_NAME,
     REQUIRE_INIT_DATA,
-    WEBAPP_URL,
+    SHOP_NAME,
+    SUPPORT_CONTACT,
+    support_link,
 )
 from fastapi import FastAPI, Header, HTTPException, Request
-from fastapi.responses import HTMLResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fpdf import FPDF
 from pydantic import BaseModel
-from security import (
-    admin_key_ok,
-    verify_cryptobot,
-    verify_init_data,
-    verify_nowpayments,
-)
-from sqlalchemy import Column, Float, Integer, String, create_engine
+from security import owner_key_ok, verify_init_data
+from sqlalchemy import Column, Float, Integer, String, create_engine, text
 from sqlalchemy.orm import Session, declarative_base, sessionmaker
 from starlette.concurrency import run_in_threadpool
 
@@ -56,11 +53,6 @@ Base = declarative_base()
 
 TELEGRAM_API = f"https://api.telegram.org/bot{BOT_TOKEN}"
 TELEGRAM_FILE_API = f"https://api.telegram.org/file/bot{BOT_TOKEN}"
-
-# ---------- External payment config ----------
-
-CRYPTOBOT_API_URL = "https://pay.crypt.bot/api"
-NOWPAY_API_URL = "https://api.nowpayments.io/v1"
 
 
 # ---------- Models ----------
@@ -107,7 +99,7 @@ class PendingOrder(Base):
     id = Column(Integer, primary_key=True, index=True)
     order_key = Column(String, unique=True, index=True, nullable=False)  # unique key for lookup
     payload_json = Column(String, nullable=False)  # full CheckoutPayload as JSON
-    payment_method = Column(String, nullable=False)  # "paypal" or "crypto"
+    payment_method = Column(String, nullable=False)  # "demo" here; a provider name in production
     created_at = Column(String, nullable=False)  # ISO timestamp
     status = Column(String, default="pending")  # pending, completed, failed
 
@@ -154,7 +146,7 @@ class BeatOut(BaseModel):
     exclusive_license_file_id: str | None
 
     class Config:
-        orm_mode = True
+        from_attributes = True
 
 
 class BeatPublic(BaseModel):
@@ -172,7 +164,7 @@ class BeatPublic(BaseModel):
     price_exclusive: float | None
 
     class Config:
-        orm_mode = True
+        from_attributes = True
 
 
 class OrderCreate(BaseModel):
@@ -208,16 +200,21 @@ class CheckoutPayload(BaseModel):
 
 # ---------- FastAPI app ----------
 
-app = FastAPI(title="KENNYLAB WebApp")
+app = FastAPI(title=f"{SHOP_NAME} web app")
 
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 
 # ---------- Security helpers ----------
 
-def require_admin(x_admin_key: str | None) -> None:
-    if not admin_key_ok(x_admin_key, ADMIN_API_KEY):
-        raise HTTPException(status_code=401, detail="admin key required")
+def require_owner(x_owner_key: str | None) -> None:
+    if not owner_key_ok(x_owner_key, OWNER_API_KEY):
+        raise HTTPException(status_code=401, detail="owner key required")
+
+
+def support_line(prefix: str = "Questions? Contact") -> str:
+    """'Questions? Contact @handle' or an empty string when no support contact is set."""
+    return f"{prefix} {SUPPORT_CONTACT}" if SUPPORT_CONTACT else ""
 
 
 LICENSE_PRICE = {"mp3": "price_mp3", "wav": "price_wav", "exclusive": "price_exclusive"}
@@ -348,56 +345,14 @@ def proxy_with_range(
     )
 
 
-# ---------- PDF License Generator ----------
+# ---------- PDF license (demo) ----------
 
-LICENSE_TEMPLATES = {
-    "mp3": {
-        "title": "NON-EXCLUSIVE MP3 LICENSE",
-        "format": "MP3 (high quality)",
-        "term": "10 Years",
-        "streams": "30,000",
-        "videos": "1",
-        "content_id": False,
-        "publishing_licensee": "0%",
-    },
-    "wav": {
-        "title": "NON-EXCLUSIVE WAV + STEMS LICENSE",
-        "format": "WAV + STEMS (studio quality)",
-        "term": "10 Years",
-        "streams": "50,000",
-        "videos": "2",
-        "content_id": False,
-        "publishing_licensee": "0%",
-    },
-    "exclusive": {
-        "title": "EXCLUSIVE RIGHTS LICENSE",
-        "format": "WAV + STEMS + FLP (full project)",
-        "term": "Lifetime",
-        "streams": "Unlimited",
-        "videos": "Unlimited",
-        "content_id": True,
-        "publishing_licensee": "50% (negotiable)",
-    },
+# One line of terms per license type. The full agreement lives in the production version.
+LICENSE_TERMS = {
+    "mp3": ("MP3 lease", "MP3", "Non-exclusive. Streaming and one music video. No Content ID."),
+    "wav": ("WAV lease", "WAV", "Non-exclusive. Streaming, videos and radio. No Content ID."),
+    "exclusive": ("Exclusive rights", "WAV + stems", "Exclusive. Unlimited use, Content ID allowed."),
 }
-
-
-class LicensePDF(FPDF):
-    """Custom PDF class for license agreements."""
-    
-    def header(self):
-        self.set_font("Helvetica", "B", 12)
-        self.set_text_color(180, 30, 30)
-        self.cell(0, 10, "KENNY BRXKS", align="C", new_x="LMARGIN", new_y="NEXT")
-        self.set_text_color(0, 0, 0)
-        self.ln(5)
-    
-    def footer(self):
-        self.set_y(-25)
-        self.set_font("Helvetica", "I", 8)
-        self.set_text_color(128, 128, 128)
-        self.cell(0, 5, "This license agreement is legally binding.", align="C", new_x="LMARGIN", new_y="NEXT")
-        self.cell(0, 5, "Contact: @kenny_buy | t.me/KENNYWAVY", align="C", new_x="LMARGIN", new_y="NEXT")
-        self.cell(0, 5, f"Page {self.page_no()}", align="C")
 
 
 def generate_license_pdf(
@@ -407,139 +362,36 @@ def generate_license_pdf(
     price: float,
     effective_date: str | None = None,
 ) -> bytes:
-    """
-    Generate a PDF license agreement.
-    Returns the PDF as bytes.
-    """
-    template = LICENSE_TEMPLATES.get(license_type, LICENSE_TEMPLATES["mp3"])
-    
-    if not effective_date:
-        effective_date = datetime.now(timezone.utc).strftime("%B %d, %Y")
-    
-    # Clean username
-    if buyer_username and not buyer_username.startswith("@"):
-        buyer_username = f"@{buyer_username}"
-    elif not buyer_username:
-        buyer_username = "[Telegram User]"
-    
-    pdf = LicensePDF()
+    """A one-page license summary. Marked as a demo, so it is never mistaken for a real contract."""
+    title, fmt, terms = LICENSE_TERMS.get(license_type, LICENSE_TERMS["mp3"])
+    effective_date = effective_date or datetime.now(timezone.utc).strftime("%B %d, %Y")
+    buyer = buyer_username if (buyer_username or "").startswith("@") else f"@{buyer_username or 'buyer'}"
+
+    pdf = FPDF()
     pdf.add_page()
-    pdf.set_auto_page_break(auto=True, margin=25)
-    
-    # Title
     pdf.set_font("Helvetica", "B", 18)
+    pdf.cell(0, 12, f"{title.upper()}: LICENSE SUMMARY", align="C", new_x="LMARGIN", new_y="NEXT")
+    pdf.set_font("Helvetica", "I", 10)
     pdf.set_text_color(180, 30, 30)
-    pdf.cell(0, 12, template["title"], align="C", new_x="LMARGIN", new_y="NEXT")
-    pdf.ln(3)
-    
-    pdf.set_font("Helvetica", "B", 14)
+    pdf.cell(0, 8, "DEMO: generated by a portfolio project, not a legal document", align="C",
+             new_x="LMARGIN", new_y="NEXT")
     pdf.set_text_color(0, 0, 0)
-    pdf.cell(0, 10, "LICENSE AGREEMENT", align="C", new_x="LMARGIN", new_y="NEXT")
-    pdf.ln(8)
-    
-    # Info box
-    pdf.set_fill_color(245, 245, 245)
-    pdf.set_font("Helvetica", "", 11)
-    
-    info_lines = [
-        ("Effective Date:", effective_date),
-        ("Producer / Licensor:", "KENNY BRXKS"),
-        ("Customer / Licensee:", buyer_username),
-        ("Beat Title:", beat_title),
-        ("Price Paid:", f"${price:.2f}"),
-        ("Format Delivered:", template["format"]),
-        ("License Type:", template["title"]),
-        ("Term:", template["term"]),
+    pdf.ln(6)
+    rows = [
+        ("Date", effective_date),
+        ("Producer", PRODUCER_NAME),
+        ("Licensee", buyer),
+        ("Beat", beat_title),
+        ("Format", fmt),
+        ("Price", f"${price:.2f}"),
+        ("Terms", terms),
+        ("Credit", f"Prod. by {PRODUCER_NAME}"),
     ]
-    
-    for label, value in info_lines:
-        pdf.set_font("Helvetica", "B", 10)
-        pdf.cell(55, 7, label, new_x="RIGHT")
-        pdf.set_font("Helvetica", "", 10)
-        pdf.cell(0, 7, value, new_x="LMARGIN", new_y="NEXT")
-    
-    pdf.ln(8)
-    
-    # Sections
-    def add_section(number: int, title: str, content: list):
+    for label, value in rows:
         pdf.set_font("Helvetica", "B", 11)
-        pdf.set_text_color(180, 30, 30)
-        pdf.cell(0, 8, f"{number}. {title}", new_x="LMARGIN", new_y="NEXT")
-        pdf.set_text_color(0, 0, 0)
-        pdf.set_font("Helvetica", "", 10)
-        for line in content:
-            if line.startswith("-"):
-                pdf.set_x(15)
-                pdf.multi_cell(0, 5, line, new_x="LMARGIN", new_y="NEXT")
-            else:
-                pdf.multi_cell(0, 5, line, new_x="LMARGIN", new_y="NEXT")
-        pdf.ln(3)
-    
-    # 1. Grant of License
-    add_section(1, "GRANT OF LICENSE", [
-        "Licensor grants Licensee a limited, non-exclusive, non-transferable license to record one (1) new song (\"New Song\") using the Beat.",
-        "Licensee may modify length, arrangement, pitch, or tempo.",
-    ])
-    
-    # 2. Delivery
-    add_section(2, "DELIVERY", [
-        f"Licensee receives the Beat in {template['format']} format, delivered via Telegram Bot."
-    ])
-    
-    # 3. Permitted Uses
-    permitted = [
-        "- Release the New Song on all digital streaming platforms (Spotify, Apple Music, YouTube, etc.).",
-        f"- Up to {template['videos']} music video(s).",
-        "- Radio play (terrestrial and online).",
-        "- Live performances.",
-        f"- Monetization allowed up to {template['streams']} total audio + video streams.",
-    ]
-    add_section(3, "PERMITTED USES", permitted)
-    
-    # 4. Restrictions
-    restrictions = [
-        "- Licensee may NOT sell, sublicense, transfer, or re-license the Beat.",
-        "- Licensee may NOT distribute or sell the Beat in its original form.",
-        "- Licensee may NOT register copyright of the Beat.",
-    ]
-    if not template["content_id"]:
-        restrictions.insert(0, "- Licensee may NOT register the Beat with Content ID services (YouTube CID, Facebook Rights Manager, etc.).")
-    add_section(4, "RESTRICTIONS", restrictions)
-    
-    # 5. Ownership
-    add_section(5, "OWNERSHIP", [
-        "Producer retains 100% of all rights to the Beat and master recording.",
-        "Licensee owns their lyrics and vocal performance only.",
-    ])
-    
-    # 6. Credit
-    add_section(6, "CREDIT", [
-        "Credit must be displayed as: \"Prod. by KENNY BRXKS\""
-    ])
-    
-    # 7. Publishing
-    add_section(7, "PUBLISHING", [
-        "Producer owns 100% of publishing for the Beat.",
-        f"Licensee owns {template['publishing_licensee']} publishing unless agreed in writing.",
-    ])
-    
-    # 8. Termination
-    term_text = "License is perpetual and does not expire." if template["term"] == "Lifetime" else f"License automatically terminates after {template['term']} or upon violation of terms."
-    add_section(8, "TERMINATION", [term_text])
-    
-    # 9. Indemnification
-    add_section(9, "INDEMNIFICATION", [
-        "Licensee agrees to hold Licensor harmless from any misuse of the Beat or New Song."
-    ])
-    
-    # Signature line
-    pdf.ln(10)
-    pdf.set_font("Helvetica", "I", 9)
-    pdf.set_text_color(100, 100, 100)
-    pdf.cell(0, 6, "This agreement was automatically generated upon successful payment.", align="C", new_x="LMARGIN", new_y="NEXT")
-    pdf.cell(0, 6, f"Generated: {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')}", align="C")
-    
-    # Return as bytes
+        pdf.cell(35, 8, label, new_x="RIGHT")
+        pdf.set_font("Helvetica", "", 11)
+        pdf.multi_cell(0, 8, value, new_x="LMARGIN", new_y="NEXT")
     return bytes(pdf.output())
 
 
@@ -610,9 +462,9 @@ def send_telegram_message(chat_id: int, text: str, parse_mode: str = "HTML") -> 
         return False
 
 
-def notify_admins_of_purchase(payload: CheckoutPayload, payment_method: str = "Crypto") -> None:
+def notify_owners_of_purchase(payload: CheckoutPayload, payment_method: str = "Demo") -> None:
     """
-    Send notification to all admins about a new purchase.
+    Send a sale report to every shop owner.
     """
     buyer_username = f"@{payload.buyer.username}" if payload.buyer.username else "—"
     buyer_name = payload.buyer.first_name or "Unknown"
@@ -625,7 +477,7 @@ def notify_admins_of_purchase(payload: CheckoutPayload, payment_method: str = "C
         items_lines.append(f"   {item.license_label} — ${item.price:.2f}")
     items_text = "\n".join(items_lines)
     
-    admin_msg = f"""💰 <b>NEW SALE</b>
+    owner_msg = f"""💰 <b>NEW SALE</b>
 ━━━━━━━━━━━━━━━━━━━━
 
 👤 <b>Customer</b>
@@ -642,25 +494,24 @@ def notify_admins_of_purchase(payload: CheckoutPayload, payment_method: str = "C
 ━━━━━━━━━━━━━━━━━━━━
 🕐 {datetime.now(timezone.utc).strftime("%d.%m.%Y %H:%M")}"""
 
-    for admin_id in ADMIN_IDS:
+    for owner_id in OWNER_IDS:
         try:
-            send_telegram_message(admin_id, admin_msg)
-            print(f"[Admin Notify] Sent to {admin_id}", file=sys.stderr)
+            send_telegram_message(owner_id, owner_msg)
+            print(f"[Owner Notify] Sent to {owner_id}", file=sys.stderr)
         except Exception as e:
-            print(f"[Admin Notify] Failed to notify admin {admin_id}: {e}", file=sys.stderr)
+            print(f"[Owner Notify] Failed to notify owner {owner_id}: {e}", file=sys.stderr)
 
 
-def deliver_purchase_to_user(payload: CheckoutPayload, payment_method: str = "Crypto") -> None:
+def deliver_purchase_to_user(payload: CheckoutPayload, payment_method: str = "Demo") -> None:
     """
     Complete purchase delivery:
-    1. Notify admins of the purchase
+    1. Notify the owners of the purchase
     2. Send thank you message
     3. Send beat files (MP3/WAV/STEMS based on license)
     4. Send auto-generated PDF License Agreement
-    5. Remove beat from catalog if EXCLUSIVE license
     """
-    # Notify admins first
-    notify_admins_of_purchase(payload, payment_method)
+    # Notify the owners first
+    notify_owners_of_purchase(payload, payment_method)
     
     db: Session = SessionLocal()
     try:
@@ -687,7 +538,7 @@ Your order has been confirmed and your files are ready.
 
 Your files and license agreements are attached below. 👇
 
-Questions? Contact @kenny_buy"""
+{support_line()}""".rstrip()
         
         send_telegram_message(chat_id, thank_you_msg)
         
@@ -720,7 +571,8 @@ Questions? Contact @kenny_buy"""
                 send_telegram_message(
                     chat_id, 
                     f"⚠️ File for <b>{beat.title}</b> ({item.license_label}) is being prepared. "
-                    f"Contact @kenny_buy if you don't receive it within 24 hours."
+                    + (f"Contact {SUPPORT_CONTACT} if you don't receive it within 24 hours."
+                       if SUPPORT_CONTACT else "It will arrive within 24 hours.")
                 )
 
             # 3. Generate and send PDF License Agreement
@@ -748,19 +600,8 @@ Questions? Contact @kenny_buy"""
                 import traceback
                 traceback.print_exc()
 
-            # 4. Remove beat from catalog if EXCLUSIVE license purchased
-            if item.license_type == "exclusive":
-                print(f"[Delivery] Removing beat {beat.id} ({beat.title}) - EXCLUSIVE purchased", file=sys.stderr)
-                db.delete(beat)
-                db.commit()
-                
-                # Notify buyer that beat has been removed
-                send_telegram_message(
-                    chat_id,
-                    f"✅ <b>{beat.title}</b> has been removed from the catalog. "
-                    f"You now have exclusive rights to this beat."
-                )
-            
+            # the demo keeps the catalogue intact, even after an exclusive
+
             # Small delay between items
             time.sleep(0.3)
 
@@ -782,11 +623,44 @@ def send_license_files_for_checkout(payload: CheckoutPayload) -> None:
 # ---------- Routes: Web UI & Beats API ----------
 
 
+def public_config() -> dict:
+    """Shop settings the Mini App needs; nothing secret."""
+    return {
+        "shop_name": SHOP_NAME,
+        "producer_name": PRODUCER_NAME,
+        "support_contact": SUPPORT_CONTACT,
+        "support_url": support_link(),
+        "channel_url": CHANNEL_URL,
+        "demo": True,
+    }
+
+
 @app.get("/", response_class=HTMLResponse)
 def index():
     if not INDEX_FILE.exists():
         raise HTTPException(status_code=500, detail="index.html not found")
-    return INDEX_FILE.read_text(encoding="utf-8")
+    page = INDEX_FILE.read_text(encoding="utf-8")
+    cfg = public_config()
+    page = page.replace("{{SHOP_NAME}}", html.escape(cfg["shop_name"]))
+    page = page.replace("{{PRODUCER_NAME}}", html.escape(cfg["producer_name"]))
+    page = page.replace("{{SHOP_CONFIG}}", json.dumps(cfg).replace("</", "<\\/"))
+    return page
+
+
+@app.get("/api/config")
+def get_config():
+    return public_config()
+
+
+@app.get("/health")
+def health():
+    """Liveness plus a real database round trip, so a broken DB shows up as unhealthy."""
+    try:
+        with SessionLocal() as db:
+            db.execute(text("SELECT 1"))
+    except Exception as e:
+        return JSONResponse({"status": "error", "db": str(e)[:200]}, status_code=503)
+    return {"status": "ok"}
 
 
 @app.get("/api/beats", response_model=list[BeatPublic])
@@ -805,8 +679,8 @@ def get_beat(beat_id: int):
 
 
 @app.post("/api/beats", response_model=BeatOut)
-def create_beat(beat_in: BeatCreate, x_admin_key: str | None = Header(default=None)):
-    require_admin(x_admin_key)
+def create_beat(beat_in: BeatCreate, x_owner_key: str | None = Header(default=None)):
+    require_owner(x_owner_key)
     db = SessionLocal()
     beat = Beat(
         title=beat_in.title,
@@ -830,12 +704,12 @@ def create_beat(beat_in: BeatCreate, x_admin_key: str | None = Header(default=No
 
 
 @app.delete("/api/beats/{identifier}")
-def delete_beat(identifier: str, x_admin_key: str | None = Header(default=None)):
+def delete_beat(identifier: str, x_owner_key: str | None = Header(default=None)):
     """
     Delete beat by numeric ID or by title (case-insensitive).
     Used by /removebeat in the bot.
     """
-    require_admin(x_admin_key)
+    require_owner(x_owner_key)
     db = SessionLocal()
 
     if identifier.isdigit():
@@ -855,9 +729,9 @@ def delete_beat(identifier: str, x_admin_key: str | None = Header(default=None))
 
 
 @app.post("/api/orders")
-def create_order(order_in: OrderCreate, x_admin_key: str | None = Header(default=None)):
-    """Legacy manual order entry for admins. Real purchases go through /api/checkout_*."""
-    require_admin(x_admin_key)
+def create_order(order_in: OrderCreate, x_owner_key: str | None = Header(default=None)):
+    """Manual order entry for the owner. Real purchases go through /api/checkout_*."""
+    require_owner(x_owner_key)
     db = SessionLocal()
     order = Order(
         beat_id=order_in.beat_id,
@@ -899,106 +773,28 @@ def get_preview(beat_id: int, request: Request):
     return proxy_with_range(request, file_url, force_audio=True)
 
 
-# ---------- CryptoBot checkout ----------
+# ---------- Demo checkout ----------
 
 
-@app.post("/api/checkout_cryptobot")
-def checkout_cryptobot(payload: CheckoutPayload):
+@app.post("/api/checkout_demo")
+async def checkout_demo(payload: CheckoutPayload):
+    """Free checkout for the demo: same checks as a real one, then delivery right away.
+
+    The production version creates a CryptoBot or NOWPayments invoice here and delivers
+    from the payment webhook instead.
     """
-    CryptoBot checkout - allows user to choose their preferred cryptocurrency.
-    """
-    if not CRYPTOBOT_TOKEN:
-        raise HTTPException(status_code=500, detail="CRYPTOBOT_TOKEN is not configured")
-
     payload = prepare_checkout(payload)
-    amount = float(payload.total)
-    if amount <= 0:
-        raise HTTPException(status_code=400, detail="Total must be > 0")
-
-    # Store checkout data in database for webhook retrieval
-    order_key = f"CB_{uuid.uuid4().hex[:16]}"
-    
-    db = SessionLocal()
-    try:
-        pending = PendingOrder(
-            order_key=order_key,
-            payload_json=payload.json(),
-            payment_method="cryptobot",
-            created_at=datetime.now(timezone.utc).isoformat(),
-            status="pending",
-        )
-        db.add(pending)
+    order_key = f"DEMO_{uuid.uuid4().hex[:16]}"
+    with SessionLocal() as db:
+        db.add(PendingOrder(order_key=order_key, payload_json=payload.json(), payment_method="demo",
+                            created_at=datetime.now(timezone.utc).isoformat(), status="pending"))
         db.commit()
-    finally:
-        db.close()
-
-    headers = {
-        "Crypto-Pay-API-Token": CRYPTOBOT_TOKEN,
-        "Content-Type": "application/json",
-    }
-    
-    # CryptoBot API: use USDT as base currency
-    body = {
-        "asset": "USDT",
-        "amount": str(round(amount, 2)),
-        "description": "KENNYLAB Beat License",
-        "payload": order_key,
-        "allow_comments": False,
-        "allow_anonymous": True,
-    }
-
-    try:
-        r = requests.post(
-            f"{CRYPTOBOT_API_URL}/createInvoice",
-            headers=headers,
-            json=body,
-            timeout=15,
-        )
-        data = r.json()
-        print(f"[CryptoBot] createInvoice response: {data}", file=sys.stderr)
-        
-        if r.status_code != 200 or not data.get("ok"):
-            error_msg = data.get("error", {}).get("name", "Unknown error")
-            print(f"CryptoBot createInvoice error: {error_msg} - {data}", file=sys.stderr)
-            raise HTTPException(status_code=502, detail=f"CryptoBot error: {error_msg}")
-
-        result = data.get("result") or {}
-        pay_url = result.get("pay_url") or result.get("bot_invoice_url") or result.get("mini_app_invoice_url")
-        if not pay_url:
-            print(f"[CryptoBot] No pay_url in result: {result}", file=sys.stderr)
-            raise HTTPException(status_code=502, detail="CryptoBot response missing pay_url")
-
-        print(f"[CryptoBot] Invoice created: {pay_url}", file=sys.stderr)
-        return {"invoice_url": pay_url}
-    except HTTPException:
-        raise
-    except Exception as e:
-        print(f"checkout_crypto exception: {e}", file=sys.stderr)
-        import traceback
-        traceback.print_exc()
-        raise HTTPException(status_code=502, detail="Crypto checkout error")
-
-
-@app.post("/webhook/cryptobot")
-async def cryptobot_webhook(request: Request):
-    """CryptoBot payment notification. Set in CryptoBot: <WEBAPP_URL>/webhook/cryptobot"""
-    body = await request.body()
-    if not verify_cryptobot(body, request.headers.get("crypto-pay-api-signature"), CRYPTOBOT_TOKEN):
-        print("[CryptoBot] rejected webhook with a bad or missing signature", file=sys.stderr)
-        raise HTTPException(status_code=401, detail="bad signature")
-
-    data = json.loads(body)
-    if data.get("update_type") != "invoice_paid":
-        return {"ok": True}
-    invoice = data.get("payload") or {}
-    if str(invoice.get("status", "")).lower() != "paid" or not invoice.get("payload"):
-        return {"ok": True}
-    await deliver(invoice["payload"], "CryptoBot")
-    return {"ok": True}
+    await deliver(order_key, "Demo")
+    return {"status": "ok", "order_key": order_key, "total": payload.total}
 
 
 async def deliver(order_key: str, method: str) -> None:
-    """Deliver an order once, however many times the provider calls us."""
+    """Deliver an order once, even if it is triggered twice."""
     cp = claim_order(order_key)
     if cp is None:
         print(f"[{method}] {order_key}: unknown or already handled", file=sys.stderr)
@@ -1012,105 +808,3 @@ async def deliver(order_key: str, method: str) -> None:
         return
     finish_order(order_key, "completed")
     print(f"[{method}] {order_key}: delivered", file=sys.stderr)
-
-
-
-# ---------- NOWPayments checkout ----------
-
-
-@app.post("/api/checkout_nowpay")
-def checkout_nowpay(payload: CheckoutPayload):
-    """
-    Creates NOWPayments invoice - user can choose any cryptocurrency.
-    """
-    if not NOWPAY_API_KEY:
-        raise HTTPException(status_code=500, detail="NOWPayments API key not configured")
-
-    payload = prepare_checkout(payload)
-    total = float(payload.total)
-    if total <= 0:
-        raise HTTPException(status_code=400, detail="Total must be > 0")
-
-    # Generate unique order key and store in database
-    order_key = f"NP_{uuid.uuid4().hex[:16]}"
-    
-    db = SessionLocal()
-    try:
-        pending = PendingOrder(
-            order_key=order_key,
-            payload_json=payload.json(),
-            payment_method="nowpay",
-            created_at=datetime.now(timezone.utc).isoformat(),
-            status="pending",
-        )
-        db.add(pending)
-        db.commit()
-    finally:
-        db.close()
-
-    headers = {
-        "x-api-key": NOWPAY_API_KEY,
-        "Content-Type": "application/json",
-    }
-    
-    # Build description from items
-    items_desc = ", ".join([item.title for item in payload.items])
-    
-    body = {
-        "price_amount": round(total, 2),
-        "price_currency": "usd",
-        "order_id": order_key,
-        "order_description": f"KENNYLAB: {items_desc[:100]}",
-        "ipn_callback_url": f"{WEBAPP_URL.rstrip('/')}/webhook/nowpay",
-        "success_url": f"{WEBAPP_URL.rstrip('/')}?payment=success",
-        "cancel_url": f"{WEBAPP_URL.rstrip('/')}?payment=cancel",
-    }
-
-    try:
-        r = requests.post(
-            f"{NOWPAY_API_URL}/invoice",
-            headers=headers,
-            json=body,
-            timeout=20,
-        )
-        data = r.json()
-        print(f"[NOWPayments] createInvoice response: {data}", file=sys.stderr)
-        
-        if r.status_code not in (200, 201):
-            error_msg = data.get("message", "Unknown error")
-            print(f"NOWPayments createInvoice error: {error_msg}", file=sys.stderr)
-            raise HTTPException(status_code=502, detail=f"NOWPayments error: {error_msg}")
-
-        invoice_url = data.get("invoice_url")
-        if not invoice_url:
-            raise HTTPException(status_code=502, detail="NOWPayments response missing invoice_url")
-
-        print(f"[NOWPayments] Invoice created: {invoice_url}", file=sys.stderr)
-        return {"invoice_url": invoice_url}
-        
-    except HTTPException:
-        raise
-    except Exception as e:
-        print(f"NOWPayments checkout exception: {e}", file=sys.stderr)
-        import traceback
-        traceback.print_exc()
-        raise HTTPException(status_code=502, detail="Crypto checkout error")
-
-
-@app.post("/webhook/nowpay")
-async def nowpay_webhook(request: Request):
-    """NOWPayments IPN. Needs NOWPAY_IPN_SECRET from the NOWPayments dashboard."""
-    try:
-        data = json.loads(await request.body())
-    except ValueError:
-        raise HTTPException(status_code=400, detail="bad json")
-    if not verify_nowpayments(data, request.headers.get("x-nowpayments-sig"), NOWPAY_IPN_SECRET):
-        print("[NOWPayments] rejected IPN with a bad or missing signature", file=sys.stderr)
-        raise HTTPException(status_code=401, detail="bad signature")
-
-    # "partially_paid" and earlier states are not enough to hand over files
-    if str(data.get("payment_status", "")).lower() not in ("finished", "confirmed", "sending"):
-        return {"ok": True}
-    if data.get("order_id"):
-        await deliver(str(data["order_id"]), "NOWPayments")
-    return {"ok": True}
