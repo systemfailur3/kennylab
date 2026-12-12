@@ -1,0 +1,29 @@
+# Demo stack: web app + bot. Put it behind any https tunnel for Telegram.
+services:
+  web:
+    build: .
+    env_file: .env
+    environment:
+      SHOP_DB: /data/shop.db
+    ports:
+      - "8000:8000"
+    volumes:
+      - shopdata:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  bot:
+    build: .
+    command: ["python", "bot/bot.py"]
+    env_file: .env
+    environment:
+      API_URL: http://web:8000
+    depends_on:
+      web:
+        condition: service_healthy
+
+volumes:
+  shopdata:
