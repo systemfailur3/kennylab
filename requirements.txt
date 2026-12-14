@@ -1,7 +1,7 @@
 fastapi>=0.110
 uvicorn[standard]>=0.27
 sqlalchemy>=2.1.9
-requests>=2.31
+requests>=2.34.2
 python-telegram-bot>=20.0
 pydantic>=2.14.4
 fpdf2>=2.9.0
