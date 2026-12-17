@@ -71,7 +71,7 @@ def _get_json_error(resp: requests.Response) -> str:
     try:
         data = resp.json()
         return data.get("detail") or data.get("error") or str(resp.text)
-    except Exception:
+    except (ValueError, AttributeError):
         return resp.text
 
 

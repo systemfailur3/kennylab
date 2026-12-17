@@ -1,6 +1,7 @@
 import html
 import json
 import sys
+import traceback
 import uuid
 from collections.abc import Generator
 from datetime import datetime, timezone
@@ -28,6 +29,7 @@ from fpdf import FPDF
 from pydantic import BaseModel
 from security import owner_key_ok, verify_init_data
 from sqlalchemy import Column, Float, Integer, String, create_engine, text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, declarative_base, sessionmaker
 from starlette.concurrency import run_in_threadpool
 
@@ -416,7 +418,7 @@ def send_license_pdf(chat_id: int, pdf_bytes: bytes, filename: str, caption: str
         )
         if resp.status_code != 200:
             print("sendDocument PDF error:", resp.text, file=sys.stderr)
-    except Exception as e:
+    except requests.RequestException as e:
         print("sendDocument PDF exception:", e, file=sys.stderr)
 
 
@@ -440,7 +442,7 @@ def send_license_file(chat_id: int, file_id: str, caption: str = "") -> None:
         )
         if resp.status_code != 200:
             print("sendDocument error:", resp.text, file=sys.stderr)
-    except Exception as e:
+    except requests.RequestException as e:
         print("sendDocument exception:", e, file=sys.stderr)
 
 
@@ -457,7 +459,7 @@ def send_telegram_message(chat_id: int, text: str, parse_mode: str = "HTML") -> 
             timeout=15,
         )
         return resp.status_code == 200
-    except Exception as e:
+    except requests.RequestException as e:
         print(f"sendMessage exception: {e}", file=sys.stderr)
         return False
 
@@ -597,7 +599,6 @@ Your files and license agreements are attached below. 👇
                 
             except Exception as e:
                 print(f"[Delivery] PDF generation error for {beat.title}: {e}", file=sys.stderr)
-                import traceback
                 traceback.print_exc()
 
             # the demo keeps the catalogue intact, even after an exclusive
@@ -607,7 +608,6 @@ Your files and license agreements are attached below. 👇
 
     except Exception as e:
         print(f"[Delivery] Exception: {e}", file=sys.stderr)
-        import traceback
         traceback.print_exc()
     finally:
         db.close()
@@ -658,7 +658,7 @@ def health():
     try:
         with SessionLocal() as db:
             db.execute(text("SELECT 1"))
-    except Exception as e:
+    except SQLAlchemyError as e:
         return JSONResponse({"status": "error", "db": str(e)[:200]}, status_code=503)
     return {"status": "ok"}
 
@@ -803,7 +803,6 @@ async def deliver(order_key: str, method: str) -> None:
         await run_in_threadpool(deliver_purchase_to_user, cp, method)  # blocking Telegram calls
     except Exception:
         finish_order(order_key, "failed")  # stays visible for a manual retry
-        import traceback
         traceback.print_exc()
         return
     finish_order(order_key, "completed")
